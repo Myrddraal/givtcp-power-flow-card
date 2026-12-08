@@ -76,6 +76,11 @@ export const cardConfigStruct = assign(
 		grid_colour: optional(union([string(), tuple([integer(), integer(), integer()])])),
 		grid_dot_easing: optional(string()),
 		grid_icon: optional(string()),
+		grid_power_entity: optional(entityId()),
+		grid_power_invert: optional(boolean()),
+		solar_power_entity: optional(entityId()),
+		battery_power_entity: optional(entityId()),
+		battery_power_invert: optional(boolean()),
 		hide_inactive_flows: optional(boolean()),
 		house_colour_type: optional(string()),
 		house_colour: optional(union([string(), tuple([integer(), integer(), integer()])])),
@@ -205,8 +210,23 @@ export const ENTITY_SCHEMA = (config: LovelaceCardConfig, type: string, label: s
 	//	...ENTITY_ACTION_SCHEMA('grid', 'Grid')
 ];
 
+const TOTAL_POWER_HELP =
+	'Optional. When a grid power entity is set, the card works out every flow from the grid, solar and battery totals instead of adding up each invertor. Use this when several invertors measure the same grid connection, which would otherwise count grid import once per invertor.';
 export const GRID_SCHEMA = (config: LovelaceCardConfig) => [
 	...ENTITY_SCHEMA(config, 'grid', 'Grid', GRID_ICON_DEFAULT),
+	{
+		type: 'grid',
+		name: '',
+		schema: [
+			{
+				name: 'grid_power_entity',
+				label: 'Grid power entity (import positive)',
+				helper: TOTAL_POWER_HELP,
+				selector: { entity: { filter: { device_class: 'power' } } },
+			},
+			{ name: 'grid_power_invert', label: 'Invert grid power', selector: { boolean: {} } },
+		],
+	},
 ];
 export const HOUSE_SCHEMA = (config: LovelaceCardConfig) => [
 	...ENTITY_SCHEMA(config, 'house', 'House', HOUSE_ICON_DEFAULT),
@@ -217,6 +237,20 @@ export const BATTERY_SCHEMA = (config: LovelaceCardConfig) => {
 		settings = [
 			...settings,
 			...ENTITY_SCHEMA(config, 'battery', 'Battery', BATTERY_ICON_DEFAULT),
+			{
+				type: 'grid',
+				name: '',
+				schema: [
+					{
+						name: 'battery_power_entity',
+						label: 'Battery power entity (discharge positive)',
+						helper:
+							"Optional. Used only when a grid power entity is set. Defaults to the sum of the invertors' battery power.",
+						selector: { entity: { filter: { device_class: 'power' } } },
+					},
+					{ name: 'battery_power_invert', label: 'Invert battery power', selector: { boolean: {} } },
+				],
+			},
 			{ name: 'eps_enabled', label: 'EPS enabled', selector: { boolean: {} } },
 		];
 		if (config.eps_enabled) {
@@ -231,6 +265,12 @@ export const SOLAR_SCHEMA = (config: LovelaceCardConfig) => {
 		settings = [
 			...settings,
 			...ENTITY_SCHEMA(config, 'solar', 'Solar', SOLAR_ICON_DEFAULT),
+			{
+				name: 'solar_power_entity',
+				label: 'Solar power entity',
+				helper: "Optional. Used only when a grid power entity is set. Defaults to the sum of the invertors' PV power.",
+				selector: { entity: { filter: { device_class: 'power' } } },
+			},
 			{
 				type: 'grid',
 				name: '',

@@ -572,6 +572,10 @@ export class GivTCPPowerFlowCard extends LitElement implements LovelaceCard {
 		} else if (to === 'eps') {
 			return this._epsTotal ? this.cleanSensorData(this._epsTotal.total) : undefined;
 		}
+		const derived = this._derivedFlows;
+		if (derived !== undefined) {
+			return derived[`${from}_to_${to}`] ?? 0;
+		}
 		return this._inverterName.reduce((acc, name) => {
 			const entity = this.hass.states[`sensor.${name.prefix}_${from}_to_${to}${name.suffix}`];
 			if (entity !== undefined) {
@@ -579,6 +583,79 @@ export class GivTCPPowerFlowCard extends LitElement implements LovelaceCard {
 			}
 			return acc;
 		}, 0);
+	}
+	private sumInverterSensor(sensor: string): number | undefined {
+		let found = false;
+		const total = this._inverterName.reduce((acc, name) => {
+			const entity = this.hass.states[`sensor.${name.prefix}_${sensor}${name.suffix}`];
+			if (entity === undefined) return acc;
+			const value = this.parseNumericState(entity);
+			if (value === undefined) return acc;
+			found = true;
+			return acc + value;
+		}, 0);
+		return found ? total : undefined;
+	}
+	private readTotalEntity(entityId: string | undefined, invert: boolean | undefined): number | undefined {
+		if (!entityId) return undefined;
+		const entity = this.hass.states[entityId];
+		if (entity === undefined || this.parseNumericState(entity) === undefined) return undefined;
+		const watts = this.getStateAsWatts(entity);
+		return invert ? -watts : watts;
+	}
+	/**
+	 * Flows worked out from three totals instead of the invertors' own flow sensors.
+	 * Active only when `grid_power_entity` is set. Invertors that share one grid
+	 * connection each report the whole grid import, so adding their flow sensors
+	 * counts it once per invertor; one grid total avoids that.
+	 * Sign conventions: grid positive = import, battery positive = discharge.
+	 * House = solar + battery + grid (energy balance).
+	 * Allocation: solar to house, then battery, then grid; the house's remaining
+	 * need from battery, then grid; battery charging beyond spare solar from grid.
+	 */
+	private get _derivedFlows(): Record<string, number> | undefined {
+		const grid = this.readTotalEntity(this._config?.grid_power_entity, this._config?.grid_power_invert);
+		if (grid === undefined) return undefined;
+		const solar = this._solarEnabled
+			? (this.readTotalEntity(this._config?.solar_power_entity, false) ?? this.sumInverterSensor('pv_power') ?? 0)
+			: 0;
+		const battery = this._batteryEnabled
+			? (this.readTotalEntity(this._config?.battery_power_entity, this._config?.battery_power_invert) ??
+				this.sumInverterSensor('battery_power') ??
+				0)
+			: 0;
+
+		const solarIn = Math.max(solar, 0);
+		const batteryOut = Math.max(battery, 0);
+		const batteryIn = Math.max(-battery, 0);
+		const gridImport = Math.max(grid, 0);
+		const gridExport = Math.max(-grid, 0);
+		const house = Math.max(solarIn + battery + grid, 0);
+
+		const solarToHouse = Math.min(solarIn, house);
+		let solarLeft = solarIn - solarToHouse;
+		const solarToBattery = Math.min(solarLeft, batteryIn);
+		solarLeft -= solarToBattery;
+		const solarToGrid = Math.min(solarLeft, gridExport);
+
+		let houseLeft = house - solarToHouse;
+		const batteryToHouse = Math.min(batteryOut, houseLeft);
+		houseLeft -= batteryToHouse;
+		const batteryToGrid = Math.max(Math.min(batteryOut - batteryToHouse, gridExport - solarToGrid), 0);
+		const gridToHouse = Math.min(gridImport, houseLeft);
+		const gridToBattery = Math.max(Math.min(gridImport - gridToHouse, batteryIn - solarToBattery), 0);
+
+		const flows: Record<string, number> = {
+			solar_to_house: solarToHouse,
+			solar_to_battery: solarToBattery,
+			solar_to_grid: solarToGrid,
+			battery_to_house: batteryToHouse,
+			battery_to_grid: batteryToGrid,
+			grid_to_house: gridToHouse,
+			grid_to_battery: gridToBattery,
+		};
+		Object.keys(flows).forEach((key) => (flows[key] = this.cleanSensorData(flows[key])));
+		return flows;
 	}
 	private cleanSensorData(amount: number): number {
 		return amount < this._powerMargin ? 0 : amount;

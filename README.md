@@ -97,6 +97,33 @@ Clicking on an entity will show the details for the first battery or invertor in
 
 Future versions will allow you to list invertors and batteries separately on the card.
 
+## Invertors sharing one grid connection
+
+When two or more invertors measure the same grid connection (for example two hybrid invertors whose grid clamps sit at the same meter), each one reports the whole grid import. Adding their flow sensors then counts the grid import once per invertor, and the house total is inflated too.
+
+To fix this, set a **grid power entity** in the `Grid` tab (`grid_power_entity`, import positive and export negative). The card then works out every flow from three totals instead of the invertors' own flow sensors:
+
+| Option | Meaning | Default |
+|---|---|---|
+| `grid_power_entity` | Grid power, import positive. Setting it turns on this mode. | Not set (mode off) |
+| `grid_power_invert` | Set if your grid entity is export positive | `false` |
+| `solar_power_entity` | Total solar power | Sum of the invertors' `pv_power` |
+| `battery_power_entity` | Total battery power, discharge positive | Sum of the invertors' `battery_power` |
+| `battery_power_invert` | Set if your battery entity is charge positive | `false` |
+
+House power is the energy balance: solar + battery + grid. Power is allocated as follows: solar goes to the house first, then charges the battery, then is exported. The house's remaining need comes from the battery, then the grid. Battery charging beyond the spare solar comes from the grid. The card cannot tell grid charging from solar charging when both happen at once.
+
+```yaml
+type: custom:givtcp-power-flow-card
+single_invertor: false
+invertors:
+  - sensor.givtcp_xx1234x567_invertor_serial_number
+  - sensor.givtcp2_xx1234x890_invertor_serial_number
+grid_power_entity: sensor.total_grid_power
+solar_power_entity: sensor.total_pv_power
+battery_power_entity: sensor.total_battery_power
+```
+
 ## Solar input sensors
 
 You can optionally show individual solar input wattage on the solar node by setting `Solar Input 1 Sensors` and `Solar Input 2 Sensors` in the `Solar` tab. Each field accepts one or more power sensors, so you can sum matching PV input sensors across multiple inverters.
